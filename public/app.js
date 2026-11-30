@@ -2,7 +2,7 @@
 (function () {
   "use strict";
   // muda a cada publicação: aparece embaixo do menu para conferir se o navegador carregou a versão nova
-  var VERSAO = "19/11 · v146";
+  var VERSAO = "30/11 · v147";
 
   var CANAIS = ["WhatsApp", "Ligação", "E-mail", "ClassApp", "Presencial"];
   var SETORES = ["Secretaria", "Financeiro", "Pedagógico", "Direção", "Rematrícula", "Jurídico"];
@@ -2144,6 +2144,10 @@
     var p = periodoAtual();
     $("sPeriodo").title = p ? "Aba " + p.nome + " (" + br(p.inicio) + " a " + br(p.fim) + ")" : "";
     $("btnEditarPeriodo").hidden = !p;
+    // "Sem período" escolhido: administrador pode apagar essas parcelas
+    var bs = $("btnExcluirSemPeriodo"), vSem = periodoSel === SEM_PERIODO && sem > 0 && eu && eu.perfil === "admin";
+    if (bs.hidden !== !vSem) { bs.classList.remove("armed"); bs.textContent = "Excluir parcelas sem período (" + sem + ")"; }
+    bs.hidden = !vSem; if (vSem && !bs.classList.contains("armed")) bs.textContent = "Excluir parcelas sem período (" + sem + ")";
   }
   $("sPeriodo").addEventListener("change", function () {
     periodoSel = this.value;
@@ -2173,7 +2177,11 @@
       var ini = isoLocal(d), fim = ultimoDiaMes(d.getFullYear(), d.getMonth() + 3);
       $("perInicio").value = ini; $("perFim").value = fim; $("perNome").value = nomePeriodo(ini, fim);
     }
-    var bx = $("perExcluir"); bx.hidden = !p; bx.classList.remove("armed"); bx.textContent = "Excluir período";
+    var bx = $("perExcluir"); bx.hidden = !p; bx.classList.remove("armed"); bx.textContent = "Excluir só o período";
+    // administrador: apagar o período junto com as parcelas dele (ex.: relatório de teste)
+    var bt = $("perExcluirTudo"), nP = p ? parcelas.filter(function (x) { return x.periodoId === p.id; }).length : 0;
+    bt.hidden = !p || !(eu && eu.perfil === "admin"); bt.classList.remove("armed"); bt.disabled = false;
+    bt.textContent = "Excluir período e parcelas (" + nP + ")"; bt.dataset.n = nP;
     abrir("mPeriodo"); setTimeout(function () { $("perInicio").focus(); }, 30);
   }
   ["perInicio", "perFim"].forEach(function (id) {
@@ -2202,6 +2210,27 @@
       periodoSel = ""; fecharModais(); toast("Período excluído. As parcelas dele continuam salvas, em “Sem período”.");
       return carregar();
     }).catch(function (x) { toast(x.message); });
+  });
+  // apaga de vez: período + parcelas (2 cliques; não tem como desfazer)
+  $("perExcluirTudo").addEventListener("click", function () {
+    var b = this, n = b.dataset.n;
+    if (!b.classList.contains("armed")) { b.classList.add("armed"); b.textContent = "Confirmar: apagar " + n + " parcela(s) para sempre"; return; }
+    b.disabled = true;
+    api("DELETE", "/api/serasa/periodos/" + encodeURIComponent(periodoEdit.id) + "?parcelas=1").then(function (d) {
+      periodos = periodos.filter(function (p) { return p.id !== periodoEdit.id; });
+      periodoSel = ""; fecharModais(); toast("Período excluído com " + d.parcelasExcluidas + " parcela(s).");
+      return carregar();
+    }).catch(function (x) { b.disabled = false; toast(x.message); });
+  });
+  $("btnExcluirSemPeriodo").addEventListener("click", function () {
+    var b = this, n = parcelas.filter(function (x) { return !x.periodoId; }).length;
+    if (!b.classList.contains("armed")) { b.classList.add("armed"); b.textContent = "Confirmar: apagar " + n + " parcela(s) sem período para sempre"; return; }
+    b.disabled = true;
+    api("DELETE", "/api/serasa/sem-periodo").then(function (d) {
+      b.disabled = false; b.classList.remove("armed"); periodoSel = "";
+      try { localStorage.setItem("ser_periodo", ""); } catch (x) { /* sem armazenamento */ }
+      toast(d.parcelasExcluidas + " parcela(s) sem período excluída(s)."); return carregar();
+    }).catch(function (x) { b.disabled = false; toast(x.message); });
   });
   var SER_OPC = [{ v: "", l: "" }, { v: "__pendente", l: "Pendente" }].concat(SER_ST.slice(1));
   fill($("sMentor"), SER_OPC.slice(1), "Mentor: todas"); fill($("sSerasa"), SER_OPC.slice(1), "Serasa: todas");

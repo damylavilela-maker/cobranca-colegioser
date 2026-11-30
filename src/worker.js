@@ -433,12 +433,26 @@ async function rotear(req, env, url) {
     if (partes.length === 2 && m === "PATCH") return alterarAluno(req, env, partes[1]);
   }
 
+  // parcelas que ficaram "sem período" (ex.: período de teste excluído antes): só administrador apaga
+  if (caminho === "/api/serasa/sem-periodo" && m === "DELETE") {
+    exigirAdmin(eu);
+    const r = await env.DB.prepare("DELETE FROM serasa WHERE periodo_id = ''").run();
+    return json({ ok: true, parcelasExcluidas: (r.meta && r.meta.changes) || 0 });
+  }
+
   if (partes[0] === "serasa" && partes[1] === "periodos") {
     if (partes.length === 2 && m === "GET") return listarPeriodos(env);
     if (partes.length === 2 && m === "POST") return salvarPeriodo(req, env, eu, null);
     if (partes.length === 3 && m === "PATCH") return salvarPeriodo(req, env, eu, partes[2]);
     if (partes.length === 3 && m === "DELETE") {
-      // as parcelas do período continuam salvas, apenas ficam "sem período"
+      // com ?parcelas=1 (só administrador): apaga o período E as parcelas dele (ex.: relatório de teste)
+      if (url.searchParams.get("parcelas") === "1") {
+        exigirAdmin(eu);
+        const r = await env.DB.prepare("DELETE FROM serasa WHERE periodo_id = ?").bind(partes[2]).run();
+        await env.DB.prepare("DELETE FROM serasa_periodos WHERE id = ?").bind(partes[2]).run();
+        return json({ ok: true, parcelasExcluidas: (r.meta && r.meta.changes) || 0 });
+      }
+      // sem o parâmetro: as parcelas do período continuam salvas, apenas ficam "sem período"
       await env.DB.batch([
         env.DB.prepare("UPDATE serasa SET periodo_id = '' WHERE periodo_id = ?").bind(partes[2]),
         env.DB.prepare("DELETE FROM serasa_periodos WHERE id = ?").bind(partes[2])

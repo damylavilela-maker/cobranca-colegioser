@@ -194,6 +194,7 @@
           <select id="sPeriodo" aria-label="Período de vencimento"></select>
           <button type="button" class="btn ghost small" id="btnEditarPeriodo" title="Editar o nome e as datas ou excluir este período" hidden>✎ Editar ou excluir período</button>
           <button type="button" class="btn ghost small" id="btnNovoPeriodo">+ Novo período</button>
+          <button type="button" class="btn danger small" id="btnExcluirSemPeriodo" hidden title="Apaga as parcelas que estão sem período (só administrador)">Excluir parcelas sem período</button>
         </span>
         <input type="search" id="sBusca" placeholder="Buscar aluno, responsável, RA ou CPF…" aria-label="Buscar">
         <select id="sMentor" aria-label="Situação no Mentor"></select>
@@ -770,7 +771,7 @@
       <div class="field"><label for="perNome">Nome da aba</label><input id="perNome" maxlength="60" placeholder="01/07 - 30/09/2026"><span class="hint">Preenchido a partir das datas; pode mudar.</span></div>
       <div class="form-err" id="perErr" hidden></div>
       <div class="m-foot spread">
-        <button type="button" class="btn danger small" id="perExcluir" hidden>Excluir período</button>
+        <span class="row-end" style="gap:8px;justify-content:flex-start"><button type="button" class="btn ghost small" id="perExcluir" hidden title="As parcelas continuam salvas, em Sem período">Excluir só o período</button><button type="button" class="btn danger small" id="perExcluirTudo" hidden title="Apaga o período e todas as parcelas dele (só administrador)">Excluir período e parcelas</button></span>
         <span class="row-end"><button type="button" class="btn ghost" data-close>Cancelar</button><button type="submit" class="btn primary">Salvar período</button></span>
       </div>
     </form>
