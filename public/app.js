@@ -2,7 +2,7 @@
 (function () {
   "use strict";
   // muda a cada publicação: aparece embaixo do menu para conferir se o navegador carregou a versão nova
-  var VERSAO = "30/11 · v147";
+  var VERSAO = "01/12 · v148";
 
   var CANAIS = ["WhatsApp", "Ligação", "E-mail", "ClassApp", "Presencial"];
   var SETORES = ["Secretaria", "Financeiro", "Pedagógico", "Direção", "Rematrícula", "Jurídico"];
@@ -1039,7 +1039,7 @@
       return w;
     });
   }
-  var HEADER_TOKENS = ["ra", "codigo", "matricula", "nome", "nome do aluno", "nome completo", "aluno", "turma", "responsavel", "responsavel financeiro", "responsavel(a)", "telefone", "tel", "celular", "e-mail", "email", "valor", "valor em aberto", "valor devido", "total devido", "vencimento", "data de vencimento", "dt vencimento", "venc", "valor (r$)", "mentor", "serasa", "cpf", "tipo", "data inclusao", "resp. inclusao", "realizado", "periodo", "situacao", "serie", "data de nascimento", "endereco", "cpf do responsavel", "celular do responsavel"];
+  var HEADER_TOKENS = ["ra", "codigo", "matricula", "nome", "nome do aluno", "nome completo", "aluno", "turma", "responsavel", "responsavel financeiro", "responsavel(a)", "telefone", "tel", "celular", "e-mail", "email", "valor", "valor em aberto", "valor devido", "total devido", "vencimento", "data de vencimento", "dt vencimento", "venc", "data vcto.", "data vcto", "vcto", "valor (r$)", "mentor", "serasa", "cpf", "tipo", "data inclusao", "resp. inclusao", "realizado", "periodo", "situacao", "serie", "data de nascimento", "endereco", "cpf do responsavel", "celular do responsavel"];
   // Lê o CSV caractere a caractere: uma quebra de linha só termina a linha fora de aspas
   // (o Excel exporta células com várias linhas entre aspas).
   function tokenizeCSV(text, delim) {
@@ -1133,7 +1133,7 @@
       turma: colIndex(h, ["turma"]), resp: colIndex(h, ["responsavel financeiro", "responsavel", "responsavel(a)"]),
       tel: colIndex(h, ["telefone", "tel", "celular"]), email: colIndex(h, ["e-mail", "email"]),
       valor: colIndex(h, ["valor em aberto", "valor devido", "total devido", "devido", "valor"]),
-      venc: colIndex(h, ["vencimento", "data de vencimento", "dt vencimento", "venc"])
+      venc: colIndex(h, ["vencimento", "data de vencimento", "dt vencimento", "dt. vencimento", "data vcto.", "data vcto", "dt vcto", "dt. vcto.", "vencto", "vcto", "venc"])
     };
     var out = $("importResult");
     if (ix.nome === -1) {
@@ -2686,7 +2686,7 @@
     var ix = {
       ra: colExata(h, ["ra", "codigo", "matricula"]), nome: colExata(h, ["nome", "nome do aluno", "aluno"]),
       resp: colExata(h, ["responsavel financeiro", "responsavel"]), cpf: colExata(h, ["cpf"]),
-      venc: colExata(h, ["vencimento", "data de vencimento", "venc"]), valor: colExata(h, ["valor (r$)", "valor", "valor r$"]),
+      venc: colExata(h, ["vencimento", "data de vencimento", "data vcto.", "data vcto", "dt vcto", "vcto", "venc"]), valor: colExata(h, ["valor (r$)", "valor", "valor r$"]),
       tipo: colExata(h, ["tipo"]), mentor: colExata(h, ["mentor"]), serasa: colExata(h, ["serasa"]),
       dataInc: colExata(h, ["data inclusao", "data de inclusao", "inclusao"]), respInc: colExata(h, ["resp. inclusao", "resp inclusao", "responsavel inclusao"]),
       obs: colExata(h, ["observacao", "obs"]), periodo: colExata(h, ["periodo", "aba"])
