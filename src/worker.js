@@ -193,6 +193,12 @@ const SCHEMA = [
     criado_em TEXT NOT NULL, criado_por TEXT NOT NULL DEFAULT '', atualizado_em TEXT NOT NULL, atualizado_por TEXT NOT NULL DEFAULT ''
   )`,
   `CREATE INDEX IF NOT EXISTS idx_cheques_chave ON cheques(tipo, chave)`,
+  // histórico de alterações de cada aluno (quem, quando, o que era antes e depois) — pedido em 14/12/2026
+  `CREATE TABLE IF NOT EXISTS alteracoes (
+    id TEXT PRIMARY KEY, aluno_id TEXT NOT NULL, quando TEXT NOT NULL, usuario TEXT NOT NULL DEFAULT '',
+    acao TEXT NOT NULL DEFAULT '', detalhe TEXT NOT NULL DEFAULT '[]'
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_alteracoes_aluno ON alteracoes(aluno_id, quando)`,
   // carteiras anuais do jurídico (nome e ano letivo do débito)
   `CREATE TABLE IF NOT EXISTS jur_carteiras (id TEXT PRIMARY KEY, nome TEXT NOT NULL UNIQUE, ano TEXT NOT NULL DEFAULT '', criado_em TEXT NOT NULL, criado_por TEXT NOT NULL DEFAULT '')`,
   // Painel e Contraturno: o valor em aberto de cada aluno em cada mês (um registro por mês e aluno;
@@ -426,11 +432,12 @@ async function rotear(req, env, url) {
     if (partes.length === 1 && m === "GET") return listarAlunos(env);
     if (partes[1] === "historico" && partes.length === 2 && m === "GET") return historicoCarteira(env, url.searchParams.get("carteira"));
     if (partes[2] === "historico" && partes.length === 3 && m === "GET") return historicoAluno(env, partes[1]);
+    if (partes[2] === "alteracoes" && partes.length === 3 && m === "GET") return listarAlteracoes(env, partes[1]);
     if (partes.length === 1 && m === "POST") return criarAluno(req, env);
     if (partes[1] === "importar" && m === "POST") return importarPlanilha(req, env);
     if (partes[1] === "regularizar" && m === "POST") return regularizar(req, env, eu);
     if (partes[1] === "manter-aberto" && m === "POST") return manterEmAberto(req, env);
-    if (partes.length === 2 && m === "PATCH") return alterarAluno(req, env, partes[1]);
+    if (partes.length === 2 && m === "PATCH") return alterarAluno(req, env, partes[1], eu);
   }
 
   // parcelas que ficaram "sem período" (ex.: período de teste excluído antes): só administrador apaga
@@ -882,6 +889,32 @@ async function historicoAluno(env, id) {
   return json({ meses: r.results.map((x) => ({ mes: x.mes, valorAberto: numero(x.valor_aberto), parcelas: x.parcelas_aberto, presente: !!x.presente })) });
 }
 
+// ---------------------------------------------------------------- histórico de alterações
+// Cada edição ou exclusão de atendimento e cada mudança nos dados do aluno fica registrada:
+// quem fez, quando e, campo a campo, como estava antes e como ficou.
+function alteracaoStmt(env, alunoId, eu, acao, detalhe) {
+  return env.DB.prepare("INSERT INTO alteracoes (id, aluno_id, quando, usuario, acao, detalhe) VALUES (?,?,?,?,?,?)")
+    .bind(novoId(), alunoId, agoraISO(), eu ? eu.nome : "", acao, JSON.stringify(detalhe || []));
+}
+// lista [{campo, antes, depois}] só com o que mudou
+function diferencas(rotulos, antes, depois) {
+  const out = [];
+  Object.keys(rotulos).forEach((k) => {
+    const a = antes[k] == null ? "" : String(antes[k]), d = depois[k] == null ? "" : String(depois[k]);
+    if (a !== d) out.push({ campo: rotulos[k], antes: a, depois: d });
+  });
+  return out;
+}
+function mensTexto(json) {
+  let l = [];
+  try { l = typeof json === "string" ? JSON.parse(json || "[]") : json || []; } catch (e) { l = []; }
+  return l.map((m) => (m.tipo && m.tipo !== "mensalidade" ? m.tipo + " " : "") + String(m.mes || "").split("-").reverse().join("/") + " R$ " + numero(m.valor).toFixed(2).replace(".", ",")).join("; ");
+}
+async function listarAlteracoes(env, alunoId) {
+  const r = (await env.DB.prepare("SELECT * FROM alteracoes WHERE aluno_id = ? ORDER BY quando DESC LIMIT 300").bind(alunoId).all()).results;
+  return json({ alteracoes: r.map((x) => { let d = []; try { d = JSON.parse(x.detalhe || "[]"); } catch (e) { d = []; } return { quando: x.quando, usuario: x.usuario, acao: x.acao, detalhe: d }; }) });
+}
+
 async function buscarAluno(env, id) {
   const r = await env.DB.prepare("SELECT * FROM alunos WHERE id = ?").bind(id).first();
   if (!r) throw new HttpError(404, "Aluno não encontrado.");
@@ -900,8 +933,8 @@ async function criarAluno(req, env) {
   return json({ aluno: alunoSaida(await buscarAluno(env, id)) });
 }
 
-async function alterarAluno(req, env, id) {
-  await buscarAluno(env, id);
+async function alterarAluno(req, env, id, eu) {
+  const antesAluno = await buscarAluno(env, id);
   const b = await corpo(req);
   const campos = {
     nome: (v) => { const t = texto(v, 150); if (!t) throw new HttpError(400, "O nome do aluno não pode ficar em branco."); return t; },
@@ -926,7 +959,16 @@ async function alterarAluno(req, env, id) {
     env.DB.prepare("UPDATE alunos_hist SET presente = 1, valor_aberto = (SELECT valor_aberto FROM alunos WHERE id = ?) WHERE aluno_id = ? AND mes = (SELECT MAX(mes) FROM alunos_hist WHERE aluno_id = ?)").bind(id, id, id),
     env.DB.prepare("UPDATE alunos SET status = 'sem_contato' WHERE id = ? AND status = 'cobranca_indevida'").bind(id)
   ]);
-  return json({ aluno: alunoSaida(await buscarAluno(env, id)) });
+  const depoisAluno = await buscarAluno(env, id);
+  // histórico: o que mudou nos dados do aluno (salvar sem mudar nada também fica anotado)
+  const ROT = { nome: "Nome", ra: "RA", turma: "Turma", responsavel: "Responsável", telefone: "Telefone", email: "E-mail", setor: "Setor", valor_aberto: "Valor em aberto", vencimento: "Vencimento", arquivado: "Arquivado", juridico: "Retirado (jurídico)", indevido: "Cobrança indevida", status: "Status" };
+  const dif = diferencas(ROT, antesAluno, depoisAluno);
+  const acao = b.juridico !== undefined ? (b.juridico ? "Retirado do painel (jurídico)" : "Voltou ao painel")
+    : b.indevido !== undefined && Object.keys(b).length === 1 ? (b.indevido ? "Marcado como cobrança indevida" : "Cobrança indevida desfeita")
+    : b.arquivado !== undefined && Object.keys(b).length === 1 ? (b.arquivado ? "Aluno arquivado" : "Aluno reativado")
+    : dif.length ? "Dados do aluno editados" : "Dados do aluno salvos sem mudança";
+  await alteracaoStmt(env, id, eu, acao, dif).run();
+  return json({ aluno: alunoSaida(depoisAluno) });
 }
 
 // Recebe as linhas já agrupadas por aluno (uma por RA/nome) e faz a mesma conciliação
@@ -1206,6 +1248,11 @@ async function editarAtendimento(req, env, eu, id) {
       `UPDATE alunos SET status = ?, setor = ?, ultimo_contato_data = ?, ultimo_contato_canal = ?, proximo_retorno = ?${indevida ? ", indevido = 1" : ""}, atualizado_em = ? WHERE id = ?`
     ).bind(indevida ? "cobranca_indevida" : status, setor, data, canal, proximo, agoraISO(), at.aluno_id));
   }
+  // histórico: o atendimento como estava e como ficou
+  const ROT_AT = { data: "Data", canal: "Canal", setor: "Setor", motivo: "Motivo", observacao: "Observação", status_resultante: "Status", proximo_retorno: "Próximo retorno", valor_recuperado: "Valor recuperado", mens: "Valores negociados" };
+  const difAt = diferencas(ROT_AT, { ...at, mens: mensTexto(at.mensalidades) },
+    { data, canal, setor, motivo, observacao: obs, status_resultante: status, proximo_retorno: proximo, valor_recuperado: rec, mens: mensNovas ? mensTexto(mensNovas) : mensTexto(at.mensalidades) });
+  stmts.push(alteracaoStmt(env, at.aluno_id, eu, "Atendimento de " + String(at.data || "").split("-").reverse().join("/") + " editado (registrado por " + (at.atendente_nome || "—") + ")", difAt));
   await env.DB.batch(stmts);
   const novo = await env.DB.prepare("SELECT * FROM atendimentos WHERE id = ?").bind(id).first();
   const aluno = await env.DB.prepare("SELECT * FROM alunos WHERE id = ?").bind(at.aluno_id).first();
@@ -1217,7 +1264,14 @@ async function excluirAtendimento(env, eu, id) {
   if (!at) throw new HttpError(404, "Atendimento não encontrado.");
   if (eu.perfil !== "admin" && at.usuario_id !== eu.id)
     throw new HttpError(403, "Só quem registrou o atendimento ou um administrador pode excluí-lo.");
-  await env.DB.prepare("DELETE FROM atendimentos WHERE id = ?").bind(id).run();
+  // histórico: guarda como era o atendimento excluído
+  const det = [["Data", String(at.data || "").split("-").reverse().join("/")], ["Registrado por", at.atendente_nome], ["Canal", at.canal], ["Motivo", at.motivo],
+    ["Status", at.status_resultante], ["Valor recuperado", numero(at.valor_recuperado).toFixed(2).replace(".", ",")], ["Valores negociados", mensTexto(at.mensalidades)], ["Observação", at.observacao]]
+    .filter((x) => x[1]).map((x) => ({ campo: x[0], antes: String(x[1]), depois: "" }));
+  await env.DB.batch([
+    alteracaoStmt(env, at.aluno_id, eu, "Atendimento excluído", det),
+    env.DB.prepare("DELETE FROM atendimentos WHERE id = ?").bind(id)
+  ]);
   return json({ ok: true });
 }
 

@@ -2,7 +2,7 @@
 (function () {
   "use strict";
   // muda a cada publicação: aparece embaixo do menu para conferir se o navegador carregou a versão nova
-  var VERSAO = "01/12 · v148";
+  var VERSAO = "14/12 · v149";
 
   var CANAIS = ["WhatsApp", "Ligação", "E-mail", "ClassApp", "Presencial"];
   var SETORES = ["Secretaria", "Financeiro", "Pedagógico", "Direção", "Rematrícula", "Jurídico"];
@@ -644,6 +644,7 @@
         }).join(" · ") + "</div>";
       })();
     carregarHistMesAluno(a);
+    $("dAlt").open = false; $("dAltLista").innerHTML = ""; // histórico de alterações: carrega ao abrir
     $("btnArquivarAluno").textContent = a.arquivado ? "Reativar aluno" : "Arquivar aluno"; $("btnArquivarAluno").hidden = !!a.juridico;
     var bj = $("btnJurAluno"); bj.classList.remove("armed"); bj.textContent = a.juridico ? "Voltar ao painel" : "Retirar do painel (jurídico)";
     $("dInfoView").hidden = false; $("dInfoEdit").hidden = true; $("btnEditarDados").hidden = false;
@@ -655,6 +656,26 @@
     abrir("mDetalhe");
   }
 
+  // Histórico de alterações do aluno (edições e exclusões de atendimento, mudanças nos dados):
+  // só busca no servidor quando a pessoa abre a seção
+  $("dAlt").addEventListener("toggle", function () {
+    if (!this.open || !curId) return;
+    var id = curId, box = $("dAltLista"); box.textContent = "Carregando…";
+    api("GET", "/api/alunos/" + encodeURIComponent(id) + "/alteracoes").then(function (d) {
+      if (curId !== id) return;
+      var l = d.alteracoes || [];
+      if (!l.length) { box.textContent = "Nenhuma alteração registrada (o histórico começou em 14/12/2026)."; return; }
+      box.innerHTML = l.map(function (x) {
+        var q = new Date(x.quando), quando = br(isoLocal(q)) + " " + pad2(q.getHours()) + ":" + pad2(q.getMinutes());
+        var det = (x.detalhe || []).map(function (c0) {
+          var c = c0.campo === "Status" ? { campo: c0.campo, antes: c0.antes ? st(c0.antes).l : "", depois: c0.depois ? st(c0.depois).l : "" } : c0;
+          return "<div>" + esc(c.campo) + ": " + (c.depois === "" && c.antes !== "" && /excluído/.test(x.acao) ? "<b>" + esc(c.antes) + "</b>" :
+            '<span style="text-decoration:line-through">' + esc(c.antes || "(vazio)") + "</span> → <b>" + esc(c.depois || "(vazio)") + "</b>") + "</div>";
+        }).join("");
+        return '<div style="padding:6px 0;border-bottom:1px solid var(--line)"><b style="color:var(--ink)">' + esc(x.acao) + "</b><div>" + quando + " · " + esc(x.usuario || "—") + "</div>" + det + "</div>";
+      }).join("");
+    }).catch(function (x) { box.textContent = x.message; });
+  });
   // Histórico mês a mês do aluno: valor em aberto de cada relatório importado e o recuperado no mês
   function carregarHistMesAluno(a) {
     var box = $("dHistMes"); box.hidden = true; $("dHistMesTab").innerHTML = "";
